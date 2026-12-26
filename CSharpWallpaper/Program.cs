@@ -24,6 +24,13 @@ builder.Services.AddScoped<IFileSyncService, FileSyncService>();
 
 var app = builder.Build();
 
+// Apply pending EF Core migrations before serving requests.
+using (var scope = app.Services.CreateScope())
+{
+    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    dbContext.Database.Migrate();
+}
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Main/Error");
