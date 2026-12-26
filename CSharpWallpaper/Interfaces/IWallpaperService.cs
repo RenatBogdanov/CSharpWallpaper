@@ -1,4 +1,4 @@
-﻿using CSharpWallpaper.ViewModels;
+using CSharpWallpaper.ViewModels;
 using System.Threading.Tasks;
 
 namespace CSharpWallpaper.Interfaces
@@ -8,9 +8,9 @@ namespace CSharpWallpaper.Interfaces
         Task<WallpaperCollectionViewModel> GetMainPageModelAsync();
         Task<WallpaperCollectionViewModel> GetCategoriesModelAsync();
         Task<WallpaperCollectionViewModel> GetCategoryItemsModelAsync(string category);
-        void SaveSelectedWallpaper(string imageUrl);
+        bool SaveSelectedWallpaper(string? imageUrl);
         string GetSelectedWallpaper();
         string GetCurrentWallpaperPath();
-        bool SetWallpaper(string imageUrl);
+        bool SetWallpaper(string? imageUrl);
     }
 }
