@@ -1,5 +1,7 @@
-﻿using CSharpWallpaper.Interfaces;
+using CSharpWallpaper.Interfaces;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Win32;
 using System;
 using System.IO;
@@ -8,81 +10,76 @@ using System.Threading.Tasks;
 
 namespace CSharpWallpaper.Controllers
 {
-    // Этот атрибут говорит, что для внешнего мира контроллер всё еще называется Installing
-    [Route("Installing")] // Базовый путь для всех методов в этом контроллере
+    [Route("Installing")]
     public class SystemController(
-    IWallpaperService wallpaperService,
-    IFileSyncService fileSyncService) : Controller
+        IWallpaperService wallpaperService,
+        IFileSyncService fileSyncService,
+        IWebHostEnvironment environment) : Controller
     {
-        // Этот метод будет открываться и по /Installing, и по /Installing/Installing
         [HttpGet("")]
         [HttpGet("Installing")]
-        public IActionResult Installing(string imageUrl)
+        public IActionResult Installing([FromQuery] string? imageUrl)
         {
-            ViewBag.ActivePage = "Installing";
-
-            string selectedUrl = "";
-
-            if (!string.IsNullOrEmpty(imageUrl))
-            {
+            if (!string.IsNullOrWhiteSpace(imageUrl))
                 wallpaperService.SaveSelectedWallpaper(imageUrl);
-                selectedUrl = imageUrl;
-            }
-            else
-            {
-                selectedUrl = wallpaperService.GetSelectedWallpaper();
-            }
 
-            // НАДЕЖНАЯ ПРОВЕРКА: если путь пустой или не содержит расширение картинки
-            if (string.IsNullOrEmpty(selectedUrl) ||
-                (!selectedUrl.Contains(".jpg") && !selectedUrl.Contains(".png") && !selectedUrl.Contains(".jpeg")))
-            {
-                ViewBag.ImageUrl = "none";
-            }
-            else
-            {
-                ViewBag.ImageUrl = selectedUrl;
-            }
+            var selectedUrl = wallpaperService.GetSelectedWallpaper();
+            ViewBag.ActivePage = "Installing";
+            ViewBag.ImageUrl = string.IsNullOrEmpty(selectedUrl) ? "none" : selectedUrl;
+            ViewBag.CurrentWallpaperPath = OperatingSystem.IsWindows()
+                ? wallpaperService.GetCurrentWallpaperPath()
+                : "Доступно только в Windows";
 
-            ViewBag.CurrentWallpaperPath = wallpaperService.GetCurrentWallpaperPath();
             return View("Installing");
         }
 
-
-        // Для остальных методов оставляем как было, 
-        // они будут доступны по /Installing/Set, /Installing/FillDb и т.д.
         [HttpPost("Set")]
-        public IActionResult SetWallpaper([FromQuery] string imageUrl)
+        [ValidateAntiForgeryToken]
+        public IActionResult SetWallpaper([FromQuery] string? imageUrl)
         {
-            // Используем сервис, который мы починили (со слешами теперь всё будет ок)
-            var success = wallpaperService.SetWallpaper(imageUrl);
+            if (!wallpaperService.SetWallpaper(imageUrl))
+                return BadRequest("Не удалось установить обои. Проверьте файл и операционную систему.");
 
-            if (success) return Ok(new { success = true });
-            return BadRequest("Не удалось установить обои.");
+            return Ok(new { success = true });
         }
 
-        // Доступно по адресу: /Installing/GetCurrentWallpaperImage
         [SupportedOSPlatform("windows")]
         [HttpGet("GetCurrentWallpaperImage")]
         public IActionResult GetCurrentWallpaperImage()
         {
-            string? wallpaperPath = Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop", "WallPaper", null) as string;
+            if (!OperatingSystem.IsWindows())
+                return StatusCode(501, "This endpoint is only available on Windows.");
+
+            var wallpaperPath = Registry.GetValue(
+                @"HKEY_CURRENT_USER\Control Panel\Desktop",
+                "WallPaper",
+                null) as string;
 
             if (string.IsNullOrEmpty(wallpaperPath) || !System.IO.File.Exists(wallpaperPath))
-                wallpaperPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Themes\TranscodedWallpaper");
+            {
+                wallpaperPath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                    @"Microsoft\Windows\Themes\TranscodedWallpaper");
+            }
 
-            if (System.IO.File.Exists(wallpaperPath))
-                return File(System.IO.File.OpenRead(wallpaperPath), "image/jpeg");
+            if (!string.IsNullOrEmpty(wallpaperPath) && System.IO.File.Exists(wallpaperPath))
+                return PhysicalFile(wallpaperPath, "image/jpeg");
 
             return NotFound();
         }
 
-        // Доступно по адресу: /Installing/FillDb
-        [HttpGet("FillDb")]
+        [HttpPost("FillDb")]
+        [ValidateAntiForgeryToken]
         public async Task<IActionResult> FillDb()
         {
+            // File synchronization changes the local database and is intentionally
+            // restricted to a developer's local Development environment.
+            if (!environment.IsDevelopment())
+                return NotFound();
+
             var result = await fileSyncService.SyncWallpapers();
-            return Content($"✅ Синхронизация завершена!\nДобавлено: {result.Added}\n🗑 Удалено: {result.Deleted}");
+            return Content(
+                $"Синхронизация завершена. Добавлено: {result.Added}; удалено: {result.Deleted}.");
         }
     }
 }
