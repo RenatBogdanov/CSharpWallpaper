@@ -1,4 +1,6 @@
 ﻿@model WallpaperCollectionViewModel
+
+@Html.AntiForgeryToken()
 @{
     ViewData["Title"] = ViewBag.Title;
     string selectedUrl = ViewBag.SelectedUrl;
@@ -44,7 +46,7 @@
             {
                 bool isSelected = (card.ImageUrl == selectedUrl);
                 <div class="card wallpaper-card @(isSelected ? "selected-wallpaper" : "")"
-                     onclick="selectWallpaper(this, '@card.ImageUrl')"
+                     onclick="selectWallpaper(this, this.dataset.imageUrl)" data-image-url="@card.ImageUrl"
                      style="cursor: pointer;">
                     <div class="card-image-wrapper">
                         <img src="@card.ImageUrl" alt="@card.AltText" class="card-image" />
@@ -75,6 +77,12 @@
 
 <script>
     async function selectWallpaper(element, url) {
+        const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
+        if (!token) {
+            console.error('Anti-forgery token is missing.');
+            return;
+        }
+
         // 1. Убираем рамку у всех и вешаем на текущую
         document.querySelectorAll('.wallpaper-card').forEach(c => c.classList.remove('selected-wallpaper'));
         element.classList.add('selected-wallpaper');
@@ -84,7 +92,8 @@
             await fetch('/Collections/Select', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json'
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': token
                 },
                 body: JSON.stringify(url)
             });
