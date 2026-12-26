@@ -5,6 +5,8 @@ VisualStudioVersion = 17.14.37111.16 d17.14
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CSharpWallpaper", "CSharpWallpaper\CSharpWallpaper.csproj", "{0590A93A-1785-4F7F-A62D-C8D1921829A9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CSharpWallpaper.Tests", "CSharpWallpaper.Tests\CSharpWallpaper.Tests.csproj", "{794D30C9-80A0-4C61-BA34-8A774A4965D2}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -15,6 +17,10 @@ Global
 		{0590A93A-1785-4F7F-A62D-C8D1921829A9}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{0590A93A-1785-4F7F-A62D-C8D1921829A9}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{0590A93A-1785-4F7F-A62D-C8D1921829A9}.Release|Any CPU.Build.0 = Release|Any CPU
+		{794D30C9-80A0-4C61-BA34-8A774A4965D2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{794D30C9-80A0-4C61-BA34-8A774A4965D2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{794D30C9-80A0-4C61-BA34-8A774A4965D2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{794D30C9-80A0-4C61-BA34-8A774A4965D2}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
