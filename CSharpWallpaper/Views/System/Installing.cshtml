@@ -3,6 +3,8 @@
     ViewData["Title"] = "Установка обоев";
 }
 
+@Html.AntiForgeryToken()
+
 <div class="container text-center" style="margin-top: 50px;">
     <div class="row">
         <!-- Левая колонка -->
@@ -34,7 +36,7 @@
                 <div class="preview-card-content">
                     <h4 class="preview-card-title">Выбранные обои</h4>
                     <p class="preview-card-text">Готовы к установке на рабочий стол</p>
-                    <button id="setBtn" class="btn btn-primary btn-lg w-100" onclick="setWallpaper('@ViewBag.ImageUrl')">
+                    <button id="setBtn" class="btn btn-primary btn-lg w-100" onclick="setWallpaper(this.dataset.imageUrl)" data-image-url="@ViewBag.ImageUrl">
                         Подтвердить замену
                     </button>
                 </div>
@@ -159,9 +161,20 @@
         btn.disabled = true;
         btn.innerText = "Установка...";
 
+        const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
+        if (!token) {
+            alert("Не удалось проверить запрос. Обновите страницу и повторите попытку.");
+            btn.disabled = false;
+            btn.innerText = oldText;
+            return;
+        }
+
         try {
             const response = await fetch('/Installing/Set?imageUrl=' + encodeURIComponent(url), {
-                method: 'POST'
+                method: 'POST',
+                headers: {
+                    'RequestVerificationToken': token
+                }
             });
 
             if (response.ok) {
