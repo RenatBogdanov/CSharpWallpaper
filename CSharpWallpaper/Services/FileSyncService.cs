@@ -1,8 +1,9 @@
-﻿using CSharpWallpaper.Data;
+using CSharpWallpaper.Data;
 using CSharpWallpaper.Interfaces;
 using CSharpWallpaper.Models;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -12,53 +13,61 @@ namespace CSharpWallpaper.Services
 {
     public class FileSyncService(AppDbContext context, IWebHostEnvironment env) : IFileSyncService
     {
+        private static readonly HashSet<string> SupportedImageExtensions =
+            new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".bmp" };
+
         public async Task<(int Added, int Deleted)> SyncWallpapers()
         {
-            // Используем IWebHostEnvironment для правильного пути к wwwroot
-            string rootPath = Path.Combine(env.WebRootPath, "images", "wallpapers");
-            if (!Directory.Exists(rootPath)) return (0, 0);
+            var rootPath = Path.Combine(env.WebRootPath, "images", "wallpapers");
+            if (!Directory.Exists(rootPath))
+                return (0, 0);
 
-            var diskPaths = new HashSet<string>();
             var allDbWallpapers = await context.Wallpapers.ToListAsync();
+            var existingUrls = allDbWallpapers
+                .Select(w => w.ImageUrl)
+                .ToHashSet(StringComparer.Ordinal);
+            var diskUrls = new HashSet<string>(StringComparer.Ordinal);
 
-            int addedCount = 0;
-            int deletedCount = 0;
+            var addedCount = 0;
 
-            foreach (var dir in Directory.GetDirectories(rootPath))
+            foreach (var directory in Directory.EnumerateDirectories(rootPath))
             {
-                string categoryName = Path.GetFileName(dir);
-                foreach (var filePath in Directory.GetFiles(dir))
-                {
-                    var fileName = Path.GetFileName(filePath);
-                    // Веб-пути всегда должны использовать прямой слеш '/'
-                    var webPath = $"/images/wallpapers/{categoryName}/{fileName}";
-                    diskPaths.Add(webPath);
+                var categoryName = Path.GetFileName(directory);
 
-                    // Добавляем новые картинки, которых ещё нет в БД
-                    if (!allDbWallpapers.Any(w => w.ImageUrl == webPath))
+                foreach (var filePath in Directory.EnumerateFiles(directory))
+                {
+                    if (!SupportedImageExtensions.Contains(Path.GetExtension(filePath)))
+                        continue;
+
+                    var fileName = Path.GetFileName(filePath);
+                    var webPath = $"/images/wallpapers/{categoryName}/{fileName}";
+                    diskUrls.Add(webPath);
+
+                    // HashSet.Add returns false when the URL is already present.
+                    if (!existingUrls.Add(webPath))
+                        continue;
+
+                    context.Wallpapers.Add(new Wallpaper
                     {
-                        context.Wallpapers.Add(new Wallpaper
-                        {
-                            Title = fileName,
-                            ImageUrl = webPath,
-                            Category = categoryName,
-                            IsPopular = addedCount < 5
-                        });
-                        addedCount++;
-                    }
+                        Title = fileName,
+                        ImageUrl = webPath,
+                        Category = categoryName,
+                        IsPopular = addedCount < 5
+                    });
+
+                    addedCount++;
                 }
             }
 
-            // Удаляем из БД те записи, файлов которых больше нет на диске
-            var toDelete = allDbWallpapers.Where(w => !diskPaths.Contains(w.ImageUrl)).ToList();
-            if (toDelete.Any())
-            {
+            var toDelete = allDbWallpapers
+                .Where(w => !diskUrls.Contains(w.ImageUrl))
+                .ToList();
+
+            if (toDelete.Count > 0)
                 context.Wallpapers.RemoveRange(toDelete);
-                deletedCount = toDelete.Count;
-            }
 
             await context.SaveChangesAsync();
-            return (addedCount, deletedCount);
+            return (addedCount, toDelete.Count);
         }
     }
 }
