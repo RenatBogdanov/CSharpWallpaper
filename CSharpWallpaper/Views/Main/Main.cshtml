@@ -1,4 +1,6 @@
 ﻿@model WallpaperCollectionViewModel
+
+@Html.AntiForgeryToken()
 @{
     ViewData["Title"] = "Главная страница";
 }
@@ -11,7 +13,7 @@
     <div class="cards-grid">
         @foreach (var card in Model.SimpleCards)
         {
-                    <div class="card wallpaper-card" onclick="selectWallpaper(this, '@card.ImageUrl')">
+                    <div class="card wallpaper-card" onclick="selectWallpaper(this, this.dataset.imageUrl)" data-image-url="@card.ImageUrl">
                         <div class="card-image-wrapper">
                             <img src="@card.ImageUrl" alt="@card.AltText" class="card-image" />
                         </div>
@@ -53,6 +55,12 @@
 
 <script>
     async function selectWallpaper(element, url) {
+        const token = document.querySelector('input[name="__RequestVerificationToken"]')?.value;
+        if (!token) {
+            console.error('Anti-forgery token is missing.');
+            return;
+        }
+
         // 1. Визуально выделяем карточку золотым цветом
         document.querySelectorAll('.wallpaper-card').forEach(c => c.classList.remove('selected-wallpaper'));
         element.classList.add('selected-wallpaper');
@@ -62,7 +70,8 @@
             await fetch('/Collections/Select', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json' // Важно для [FromBody]
+                    'Content-Type': 'application/json',
+                    'RequestVerificationToken': token
                 },
                 body: JSON.stringify(url) // Передаем чистую строку, как и ждет бэкенд
             });
