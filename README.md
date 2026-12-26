@@ -1,5 +1,7 @@
 # Wallpaper Manager
 
+[![.NET CI](https://github.com/RenatBogdanov/CSharpWallpaper/actions/workflows/dotnet.yml/badge.svg?branch=master)](https://github.com/RenatBogdanov/CSharpWallpaper/actions/workflows/dotnet.yml)
+
 ASP.NET Core MVC-приложение для просмотра коллекции обоев, выбора изображения и установки его в качестве фона рабочего стола Windows.
 
 ## Технологии
