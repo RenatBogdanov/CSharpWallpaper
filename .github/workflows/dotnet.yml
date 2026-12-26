@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -25,5 +25,5 @@ jobs:
       - name: Restore dependencies
         run: dotnet restore CSharpWallpaper.sln
 
-      - name: Build solution
-        run: dotnet build CSharpWallpaper.sln --configuration Release --no-restore
+      - name: Run tests
+        run: dotnet test CSharpWallpaper.sln --configuration Release --no-restore
