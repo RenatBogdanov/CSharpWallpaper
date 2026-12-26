@@ -167,7 +167,9 @@ namespace CSharpWallpaper.Services
             if (string.IsNullOrWhiteSpace(imageUrl))
                 return false;
 
-            var candidate = imageUrl.Trim().Replace('\\', '/');
+            // Normalize root-relative paths before checking for URI schemes.
+            // Otherwise a leading slash can be misidentified as an absolute file URI.
+            var candidate = imageUrl.Trim().Replace('\\', '/').TrimStart('/');
 
             // Only local paths under wwwroot/images/wallpapers are accepted.
             if (candidate.Contains('?') ||
@@ -177,7 +179,6 @@ namespace CSharpWallpaper.Services
                 return false;
             }
 
-            candidate = candidate.TrimStart('/');
             const string allowedPrefix = "images/wallpapers/";
 
             if (!candidate.StartsWith(allowedPrefix, StringComparison.OrdinalIgnoreCase))
