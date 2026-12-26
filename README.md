@@ -4,9 +4,9 @@ ASP.NET Core MVC-приложение для просмотра коллекци
 
 ## Технологии
 
-- **C# / .NET 8**
+- **C# / .NET 10 LTS**
 - **ASP.NET Core MVC** и Razor Views
-- **Entity Framework Core 8**
+- **Entity Framework Core 10**
 - **SQLite**
 - **Bootstrap** и JavaScript
 
@@ -42,12 +42,14 @@ ASP.NET Core MVC-приложение для просмотра коллекци
 
 ## Запуск
 
-Требуется установленный **.NET 8 SDK**.
+Требуется установленный **.NET 10 SDK**.
 
 ```bash
 git clone https://github.com/RenatBogdanov/CSharpWallpaper.git
-cd CSharpWallpaper/CSharpWallpaper
-dotnet restore
+cd CSharpWallpaper
+dotnet restore CSharpWallpaper.sln
+dotnet build CSharpWallpaper.sln --configuration Release
+cd CSharpWallpaper
 dotnet run
 ```
 
@@ -57,11 +59,7 @@ dotnet run
 
 ## Сборка
 
-```bash
-dotnet build CSharpWallpaper.sln --configuration Release
-```
-
-GitHub Actions автоматически собирает solution при push и pull request в ветку `master`.
+GitHub Actions автоматически восстанавливает зависимости и собирает solution при push и pull request в ветку `master`.
 
 ## Идеи для дальнейшего развития
 
