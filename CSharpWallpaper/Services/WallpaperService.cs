@@ -1,4 +1,4 @@
-﻿using CSharpWallpaper.Data;
+using CSharpWallpaper.Data;
 using CSharpWallpaper.Interfaces;
 using CSharpWallpaper.ViewModels;
 using Microsoft.AspNetCore.Http;
@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -19,70 +20,74 @@ namespace CSharpWallpaper.Services
         IHttpContextAccessor httpContextAccessor,
         IWebHostEnvironment env) : IWallpaperService
     {
+        private static readonly HashSet<string> SupportedImageExtensions =
+            new(StringComparer.OrdinalIgnoreCase) { ".jpg", ".jpeg", ".png", ".bmp" };
+
         public async Task<WallpaperCollectionViewModel> GetMainPageModelAsync()
         {
-            // Секция 1: 12 случайных карточек. 
-            // EF.Functions.Random() заставляет SQLite сортировать случайно на уровне БД!
             var randomCards = await context.Wallpapers
+                .AsNoTracking()
                 .OrderBy(w => EF.Functions.Random())
                 .Take(12)
                 .Select(w => new SimpleImageCardViewModel
                 {
                     ImageUrl = w.ImageUrl,
                     AltText = w.Title,
-                    ClickUrl = "/Installing?imageUrl=" + w.ImageUrl
+                    ClickUrl = "/Installing?imageUrl=" + Uri.EscapeDataString(w.ImageUrl)
                 })
                 .ToListAsync();
 
-            // Секция 2: Уникальные категории
-            // Получаем только уникальные имена категорий из БД, чтобы не грузить всю таблицу
-            var categories = await context.Wallpapers
-                .Select(w => w.Category)
-                .Distinct()
-                .Take(4)
-                .ToListAsync();
-
-            var imageTextCards = categories.Select(cat => new ImageTextCardViewModel
-            {
-                // Берем первую попавшуюся картинку для обложки категории
-                ImageUrl = context.Wallpapers.FirstOrDefault(w => w.Category == cat)?.ImageUrl,
-                Title = cat ?? "Общие",
-                Description = $"Смотреть коллекцию {cat}",
-                ClickUrl = $"/Collections?category={cat}"
-            }).ToList();
+            var categoryCards = await GetCategoryCardsAsync(4);
 
             return new WallpaperCollectionViewModel
             {
                 SimpleCards = randomCards,
-                ImageTextCards = imageTextCards
+                ImageTextCards = categoryCards
             };
         }
 
         public async Task<WallpaperCollectionViewModel> GetCategoriesModelAsync()
         {
-            var categories = await context.Wallpapers
-                .Select(w => w.Category)
-                .Distinct()
-                .ToListAsync();
-
-            var imageTextCards = categories.Select(cat => new ImageTextCardViewModel
-            {
-                ImageUrl = context.Wallpapers.FirstOrDefault(w => w.Category == cat)?.ImageUrl,
-                Title = cat ?? "Общие",
-                Description = $"Смотреть обои из папки {cat}",
-                ClickUrl = $"/Collections?category={cat}"
-            }).ToList();
+            var categoryCards = await GetCategoryCardsAsync();
 
             return new WallpaperCollectionViewModel
             {
-                ImageTextCards = imageTextCards
+                ImageTextCards = categoryCards
             };
+        }
+
+        private async Task<List<ImageTextCardViewModel>> GetCategoryCardsAsync(int limit = int.MaxValue)
+        {
+            // Load only the two fields needed, then build category cards in memory.
+            // This avoids running one additional database query for every category.
+            var wallpaperRows = await context.Wallpapers
+                .AsNoTracking()
+                .OrderBy(w => w.Category)
+                .ThenBy(w => w.Id)
+                .Select(w => new { w.Category, w.ImageUrl })
+                .ToListAsync();
+
+            return wallpaperRows
+                .GroupBy(w => w.Category)
+                .OrderBy(group => group.Key)
+                .Take(limit)
+                .Select(group => new ImageTextCardViewModel
+                {
+                    ImageUrl = group.First().ImageUrl,
+                    Title = group.Key ?? "Общие",
+                    Description = $"Смотреть коллекцию {group.Key}",
+                    ClickUrl = "/Collections?category=" +
+                        Uri.EscapeDataString(group.Key ?? string.Empty)
+                })
+                .ToList();
         }
 
         public async Task<WallpaperCollectionViewModel> GetCategoryItemsModelAsync(string category)
         {
             var cards = await context.Wallpapers
+                .AsNoTracking()
                 .Where(w => w.Category == category)
+                .OrderBy(w => w.Title)
                 .Select(w => new SimpleImageCardViewModel
                 {
                     ImageUrl = w.ImageUrl,
@@ -97,59 +102,136 @@ namespace CSharpWallpaper.Services
             };
         }
 
-        public void SaveSelectedWallpaper(string imageUrl)
+        public bool SaveSelectedWallpaper(string? imageUrl)
         {
-            var options = new CookieOptions { Expires = DateTime.Now.AddDays(7) };
-            httpContextAccessor.HttpContext?.Response.Cookies.Append("LastSelectedWallpaper", imageUrl, options);
+            if (!TryResolveWallpaperPath(imageUrl, out _, out var canonicalUrl))
+                return false;
+
+            var httpContext = httpContextAccessor.HttpContext;
+            if (httpContext is null)
+                return false;
+
+            var options = new CookieOptions
+            {
+                Expires = DateTimeOffset.UtcNow.AddDays(7),
+                HttpOnly = true,
+                IsEssential = true,
+                SameSite = SameSiteMode.Lax,
+                Secure = httpContext.Request.IsHttps
+            };
+
+            httpContext.Response.Cookies.Append("LastSelectedWallpaper", canonicalUrl, options);
+            return true;
         }
 
         public string GetSelectedWallpaper()
         {
-            return httpContextAccessor.HttpContext?.Request.Cookies["LastSelectedWallpaper"] ?? "";
+            return httpContextAccessor.HttpContext?.Request.Cookies["LastSelectedWallpaper"] ?? string.Empty;
         }
 
         [SupportedOSPlatform("windows")]
         public string GetCurrentWallpaperPath()
         {
-            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows)) return "";
-            return Registry.GetValue(@"HKEY_CURRENT_USER\Control Panel\Desktop", "WallPaper", null) as string ?? "";
+            if (!OperatingSystem.IsWindows())
+                return string.Empty;
+
+            return Registry.GetValue(
+                @"HKEY_CURRENT_USER\Control Panel\Desktop",
+                "WallPaper",
+                null) as string ?? string.Empty;
         }
 
-        public bool SetWallpaper(string imageUrl)
+        public bool SetWallpaper(string? imageUrl)
         {
-            var finalUrl = imageUrl ?? GetSelectedWallpaper();
-            if (string.IsNullOrEmpty(finalUrl)) return false;
+            var selectedUrl = string.IsNullOrWhiteSpace(imageUrl)
+                ? GetSelectedWallpaper()
+                : imageUrl;
 
-            // ИСПРАВЛЕНИЕ БАГА СО СЛЕШАМИ:
-            // 1. Заменяем все веб-слеши (/) на системные (в Windows это \)
-            // 2. Убираем первый слеш, чтобы Path.Combine не воспринял это как корень диска
-            string normalizedPath = finalUrl.Replace('/', Path.DirectorySeparatorChar).TrimStart(Path.DirectorySeparatorChar);
+            if (!TryResolveWallpaperPath(selectedUrl, out var fullPath, out _))
+                return false;
 
-            // 3. Формируем абсолютный путь к файлу через IWebHostEnvironment
-            string fullPath = Path.GetFullPath(Path.Combine(env.WebRootPath, normalizedPath));
+            if (!OperatingSystem.IsWindows())
+                return false;
 
-            if (File.Exists(fullPath))
+            return SetWindowsWallpaper(fullPath);
+        }
+
+        private bool TryResolveWallpaperPath(
+            string? imageUrl,
+            out string fullPath,
+            out string canonicalUrl)
+        {
+            fullPath = string.Empty;
+            canonicalUrl = string.Empty;
+
+            if (string.IsNullOrWhiteSpace(imageUrl))
+                return false;
+
+            var candidate = imageUrl.Trim().Replace('\\', '/');
+
+            // Only local paths under wwwroot/images/wallpapers are accepted.
+            if (candidate.Contains('?') ||
+                candidate.Contains('#') ||
+                Uri.TryCreate(candidate, UriKind.Absolute, out _))
             {
-                if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-                {
-                    SetWindowsWallpaper(fullPath);
-                    return true;
-                }
+                return false;
             }
-            return false;
+
+            candidate = candidate.TrimStart('/');
+            const string allowedPrefix = "images/wallpapers/";
+
+            if (!candidate.StartsWith(allowedPrefix, StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            var extension = Path.GetExtension(candidate);
+            if (!SupportedImageExtensions.Contains(extension))
+                return false;
+
+            var webRootPath = env.WebRootPath;
+            if (string.IsNullOrWhiteSpace(webRootPath))
+                return false;
+
+            var wallpaperRoot = Path.GetFullPath(
+                Path.Combine(webRootPath, "images", "wallpapers"));
+            var candidatePath = Path.GetFullPath(
+                Path.Combine(webRootPath, candidate.Replace('/', Path.DirectorySeparatorChar)));
+
+            var wallpaperRootPrefix = wallpaperRoot + Path.DirectorySeparatorChar;
+            var pathComparison = OperatingSystem.IsWindows()
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+
+            if (!candidatePath.StartsWith(wallpaperRootPrefix, pathComparison))
+                return false;
+
+            if (!File.Exists(candidatePath))
+                return false;
+
+            fullPath = candidatePath;
+            canonicalUrl = "/" + candidate;
+            return true;
         }
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
-        private static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool SystemParametersInfo(
+            int uAction,
+            int uParam,
+            string lpvParam,
+            int fuWinIni);
 
         [SupportedOSPlatform("windows")]
-        private void SetWindowsWallpaper(string fullPath)
+        private static bool SetWindowsWallpaper(string fullPath)
         {
             const int SPI_SETDESKWALLPAPER = 20;
             const int SPIF_UPDATEINIFILE = 0x01;
             const int SPIF_SENDWININICHANGE = 0x02;
 
-            SystemParametersInfo(SPI_SETDESKWALLPAPER, 0, fullPath, SPIF_UPDATEINIFILE | SPIF_SENDWININICHANGE);
+            return SystemParametersInfo(
+                SPI_SETDESKWALLPAPER,
+                0,
+                fullPath,
+                SPIF_UPDATEINIFILE | SPIF_SENDWININICHANGE);
         }
     }
 }
